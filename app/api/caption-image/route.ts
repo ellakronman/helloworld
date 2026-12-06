@@ -25,9 +25,9 @@ export async function POST(request: Request) {
         );
     }
 
-    if (!file.type.startsWith("image/")) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 4_000_000) {
         return Response.json(
-            { error: "The uploaded file must be an image." },
+            { error: "Choose a JPG, PNG or WEBP under 4 MB." },
             { status: 400 }
         );
     }

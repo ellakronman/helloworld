@@ -1,3 +1,4 @@
+import { readDraft, selectCaptions } from "@/lib/caption-draft";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -16,21 +17,25 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const { imageUrl, description, captions } = body;
+    const draft = readDraft(body.ticket, user.id);
+    const captions = draft?.captions ? selectCaptions(draft.captions, body.selected) : null;
+    if (!draft || !captions) {
+        return Response.json({error: "Invalid or expired selection. Regenerate captions."}, {status: 400});
+    }
+    const { imageUrl, description } = draft;
 
-    if (
-        typeof imageUrl !== "string" ||
-        typeof description !== "string" ||
-        !Array.isArray(captions) ||
-        captions.length !== 4 ||
-        !captions.every(
-            (caption) => typeof caption === "string" && caption.trim().length > 0
-        )
-    ) {
-        return Response.json(
-            { error: "Invalid generation data." },
-            { status: 400 }
-        );
+    // A sequential retry after a successful save must not create a second fight.
+    const {data: existing, error: lookupError} = await supabase.from("images")
+        .select("id").eq("user_id", user.id).eq("image_url", imageUrl).limit(1);
+    if (lookupError) return Response.json({error: "Could not check existing save."}, {status: 500});
+    if (existing?.length) {
+        const {data: previous, error: previousError} = await supabase.from("captions")
+            .select("text").eq("image_id", existing[0].id);
+        if (!previousError && previous && previous.length === captions.length &&
+            [...previous.map(row => row.text)].sort().join("\\n") === [...captions].sort().join("\\n")) {
+            return Response.json({imageId: existing[0].id});
+        }
+        return Response.json({error: "This photo already has a saved fight. Return to the arena."}, {status: 409});
     }
 
     // Insert the image using the authenticated user's normal Supabase client.

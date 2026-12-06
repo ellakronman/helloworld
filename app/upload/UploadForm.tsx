@@ -10,14 +10,19 @@ export default function UploadForm() {
     const [file, setFile] = useState<File | null>(null);
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const [working, setWorking] = useState(false);
+    const busy = useRef(false);
+    const [draft, setDraft] = useState<{imageUrl: string; description?: string; proof?: string} | null>(null);
+    const [captions, setCaptions] = useState<string[]>([]);
+    const [selected, setSelected] = useState<number[]>([]);
+    const [ticket, setTicket] = useState("");
     const [status, setStatus] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     function chooseFile(selectedFile: File | null) {
-        if (!selectedFile) return;
+        if (!selectedFile || busy.current) return;
 
-        if (!selectedFile.type.startsWith("image/")) {
-            setError("That isn't an image. Try again.");
+        if (!["image/jpeg", "image/png", "image/webp"].includes(selectedFile.type) || selectedFile.size > 4_000_000) {
+            setError("Choose a JPG, PNG or WEBP under 4 MB.");
             return;
         }
 
@@ -26,118 +31,76 @@ export default function UploadForm() {
         }
 
         setFile(selectedFile);
+        setDraft(null);
+        setCaptions([]);
+        setSelected([]);
+        setTicket("");
         setPreviewUrl(URL.createObjectURL(selectedFile));
         setStatus(null);
         setError(null);
     }
 
-    async function enterFight() {
-        if (!file) {
-            setError("Choose a photo first.");
-            return;
-        }
+    async function post(url: string, body: object | FormData) {
+        const response = await fetch(url, body instanceof FormData
+            ? { method: "POST", body }
+            : { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Please try again.");
+        return data;
+    }
 
+    async function enterFight() {
+        if (!file || busy.current) return;
+        busy.current = true;
         setWorking(true);
         setError(null);
-
         try {
-            // 1. Upload image to Vercel Blob.
-            setStatus("THROWING IT INTO THE RING...");
-
-            const formData = new FormData();
-            formData.append("file", file);
-
-            const uploadResponse = await fetch("/api/caption-image", {
-                method: "POST",
-                body: formData,
-            });
-
-            const uploadData = await uploadResponse.json();
-
-            if (!uploadResponse.ok) {
-                throw new Error(uploadData.error || "Upload failed.");
+            let current = draft;
+            if (!current) {
+                setStatus("THROWING IT INTO THE RING...");
+                const form = new FormData();
+                form.append("file", file);
+                const uploaded = await post("/api/caption-image", form);
+                current = { imageUrl: uploaded.imageUrl };
+                setDraft(current);
             }
-
-            // 2. LLM CALL #1:
-            // actual image -> factual text description.
-            setStatus("LOOKING AT IT...");
-
-            const descriptionResponse = await fetch("/api/describe-image", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    imageUrl: uploadData.imageUrl,
-                }),
-            });
-
-            const descriptionData = await descriptionResponse.json();
-
-            if (!descriptionResponse.ok) {
-                throw new Error(
-                    descriptionData.error || "Image description failed."
-                );
+            if (!current.description || !current.proof) {
+                setStatus("LOOKING AT IT...");
+                const described = await post("/api/describe-image", { imageUrl: current.imageUrl });
+                current = { ...current, description: described.description, proof: described.proof };
+                setDraft(current);
             }
-
-            // 3. LLM CALL #2:
-            // description text ONLY -> four funny captions.
             setStatus("WRITING BAD IDEAS...");
-
-            const captionsResponse = await fetch("/api/generate-captions", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    description: descriptionData.description,
-                }),
+            const generated = await post("/api/generate-captions", {
+                description: current.description, imageUrl: current.imageUrl, proof: current.proof,
             });
-
-            const captionsData = await captionsResponse.json();
-
-            if (!captionsResponse.ok) {
-                throw new Error(
-                    captionsData.error || "Caption generation failed."
-                );
-            }
-
-            // 4. Persist the image, intermediate description,
-            // and four generated captions in Supabase.
-            setStatus("SIGNING THE FIGHT CARD...");
-
-            const saveResponse = await fetch("/api/save-generation", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    imageUrl: uploadData.imageUrl,
-                    description: descriptionData.description,
-                    captions: captionsData.captions,
-                }),
-            });
-
-            const saveData = await saveResponse.json();
-
-            if (!saveResponse.ok) {
-                throw new Error(
-                    saveData.error || "Failed to save generation."
-                );
-            }
-
-            setStatus("4 CONTENDERS HAVE ENTERED.");
-
-            // Go directly to the persisted arena.
-            router.push("/arena");
-            router.refresh();
+            setCaptions(generated.captions);
+            setTicket(generated.ticket);
+            setSelected(generated.captions.map((_: string, index: number) => index));
+            setStatus("PICK YOUR CONTENDERS.");
         } catch (err) {
-            setStatus(null);
-
-            setError(
-                err instanceof Error ? err.message : "Something went wrong."
-            );
+            setError(err instanceof Error ? err.message : "Something went wrong.");
+            setStatus("YOUR PHOTO IS STILL HERE. TRY AGAIN.");
         } finally {
+            busy.current = false;
+            setWorking(false);
+        }
+    }
+
+    async function save() {
+        if (busy.current || !ticket || !selected.length) return;
+        busy.current = true;
+        setWorking(true);
+        setError(null);
+        setStatus("SIGNING THE FIGHT CARD...");
+        try {
+            await post("/api/save-generation", { ticket, selected });
+            setStatus("CONTENDERS SAVED.");
+            router.push("/arena");
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Could not save. Try again.");
+            setStatus("YOUR SELECTION IS STILL HERE.");
+            busy.current = false;
             setWorking(false);
         }
     }
@@ -147,7 +110,8 @@ export default function UploadForm() {
             <input
                 ref={inputRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={working}
                 className="hiddenFileInput"
                 onChange={(event) => {
                     chooseFile(event.target.files?.[0] ?? null);
@@ -206,11 +170,26 @@ export default function UploadForm() {
                 </div>
             )}
 
+            {captions.length > 0 && (
+                <fieldset className="captionReview" disabled={working}>
+                    <legend>CHOOSE YOUR CONTENDERS</legend>
+                    <p>Select the captions you want to enter. {selected.length} of {captions.length} selected.</p>
+                    {captions.map((caption, index) => (
+                        <label key={index} className={selected.includes(index) ? "reviewChoice chosen" : "reviewChoice"}>
+                            <input type="checkbox" checked={selected.includes(index)}
+                                onChange={() => setSelected(previous => previous.includes(index)
+                                    ? previous.filter(value => value !== index) : [...previous, index])}/>
+                            <span>{caption}</span>
+                        </label>
+                    ))}
+                    <button type="button" className="changeButton" onClick={enterFight}>REGENERATE CAPTIONS ↻</button>
+                </fieldset>
+            )}
             <div className="entryFooter">
                 <div className="statusArea">
                     {working && <span className="statusDot" />}
 
-                    <p className="statusText">
+                    <p className="statusText" role="status">
                         {status ??
                             (file
                                 ? "THE RING IS READY."
@@ -221,14 +200,14 @@ export default function UploadForm() {
                 <button
                     type="button"
                     className="enterButton"
-                    onClick={enterFight}
-                    disabled={!file || working}
+                    onClick={captions.length ? save : enterFight}
+                    disabled={!file || working || (captions.length > 0 && selected.length === 0)}
                 >
-                    {working ? "FIGHT IN PROGRESS..." : "ENTER THE FIGHT →"}
+                    {working ? "FIGHT IN PROGRESS..." : captions.length ? `SAVE ${selected.length} SELECTED →` : "GENERATE CAPTIONS →"}
                 </button>
             </div>
 
-            {error && <p className="uploadError">ERROR / {error}</p>}
+            {error && <p className="uploadError" role="alert">ERROR / {error}</p>}
         </section>
     );
 }
