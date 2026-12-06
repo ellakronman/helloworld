@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import VoteButtons from "./VoteButtons";
 import "./arena.css";
@@ -60,9 +61,9 @@ export default async function ArenaPage({searchParams}: {searchParams: Promise<{
                             THROW A PHOTO INTO THE RING →
                         </a>
                     ) : (
-                        <a href="/" className="throwButton">
+                        <Link href="/" className="throwButton">
                             SIGN IN TO ENTER →
-                        </a>
+                        </Link>
                     )}
                 </div>
             </header>

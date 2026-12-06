@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import GoogleSignIn from "./components/GoogleSignIn";
 import SignOutButton from "./members/SignOutButton";
@@ -13,9 +14,9 @@ export default async function Home() {
     return (
         <main className="homePage">
             <header className="homeNav">
-                <a href="/" className="homeMark">
+                <Link href="/" className="homeMark">
                     CFC
-                </a>
+                </Link>
 
                 <nav className="navLinks">
                     <a href="/arena">THE FIGHTS</a>
@@ -40,7 +41,7 @@ export default async function Home() {
             </header>
 
             <section className="hero">
-                <p className="heroEyebrow">WELCOME TO THE INTERNET'S LEAST NECESSARY SPORT</p>
+                <p className="heroEyebrow">WELCOME TO THE INTERNET&apos;S LEAST NECESSARY SPORT</p>
 
                 <h1>
                     CAPTION
