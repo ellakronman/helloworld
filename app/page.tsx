@@ -102,7 +102,7 @@ export default async function Home() {
                             THE RING.
                         </h2>
                         <p>
-                            Four competing captions are generated for every image.
+                            Four captions are generated. Choose which contenders enter the arena.
                         </p>
                     </article>
 
