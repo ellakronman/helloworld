@@ -1,3 +1,4 @@
+import { readDraft, signDraft } from "@/lib/caption-draft";
 import OpenAI from "openai";
 import { createClient } from "@/lib/supabase/server";
 
@@ -20,7 +21,11 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const description = body.description;
+    const draft = readDraft(body.proof, user.id);
+    const description = draft?.description;
+    if (!draft || draft.imageUrl !== body.imageUrl || description !== body.description) {
+        return Response.json({error: "Photo review expired. Choose the photo again."}, {status: 400});
+    }
 
     if (!description || typeof description !== "string") {
         return Response.json(
@@ -60,6 +65,7 @@ Return the captions as exactly four lines, with one caption per line.`,
 
         return Response.json({
             captions,
+            ticket: signDraft({userId: user.id, imageUrl: draft.imageUrl, description, captions}),
         });
     } catch (error) {
         console.error("Caption generation error:", error);

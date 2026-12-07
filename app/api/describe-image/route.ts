@@ -1,3 +1,4 @@
+import { signDraft } from "@/lib/caption-draft";
 import OpenAI from "openai";
 import { createClient } from "@/lib/supabase/server";
 
@@ -53,6 +54,7 @@ export async function POST(request: Request) {
 
         return Response.json({
             description: response.output_text,
+            proof: signDraft({userId: user.id, imageUrl, description: response.output_text}),
         });
     } catch (error) {
         console.error("Image description error:", error);

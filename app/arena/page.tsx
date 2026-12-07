@@ -1,8 +1,13 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import VoteButtons from "./VoteButtons";
 import "./arena.css";
 
-export default async function ArenaPage() {
+const PAGE_SIZE = 12;
+export default async function ArenaPage({searchParams}: {searchParams: Promise<{page?: string}>}) {
+    const raw = Number((await searchParams).page ?? 1);
+    const page = Number.isSafeInteger(raw) && raw > 0 && raw <= 1000 ? raw : 1;
+    const offset = (page - 1) * PAGE_SIZE;
     const supabase = await createClient();
 
     const {
@@ -12,23 +17,24 @@ export default async function ArenaPage() {
     const { data: images, error: imagesError } = await supabase
         .from("images")
         .select("id, image_url, created_at")
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false }).order("id", {ascending: false}).range(offset, offset + PAGE_SIZE);
 
     if (imagesError) {
         console.error("Images fetch error:", imagesError);
     }
 
-    const { data: captions, error: captionsError } = await supabase
+    const visibleImages = (images ?? []).slice(0, PAGE_SIZE);
+    const { data: captions, error: captionsError } = visibleImages.length ? await supabase
         .from("captions")
-        .select("id, image_id, text, created_at");
+        .select("id, image_id, text").in("image_id", visibleImages.map(image => image.id)).order("id") : {data: [], error: null};
 
     if (captionsError) {
         console.error("Captions fetch error:", captionsError);
     }
 
-    const { data: votes, error: votesError } = await supabase
+    const { data: votes, error: votesError } = captions?.length ? await supabase
         .from("votes")
-        .select("user_id, caption_id, value");
+        .select("user_id, caption_id, value").in("caption_id", captions.map(caption => caption.id)) : {data: [], error: null};
 
     if (votesError) {
         console.error("Votes fetch error:", votesError);
@@ -37,15 +43,15 @@ export default async function ArenaPage() {
     return (
         <main className="arena">
             <header className="arenaHeader">
-                <h1 className="logo">
+                <h1 className="logo"><Link href="/" className="arenaHomeLink" aria-label="Caption Fight Club home">
                     CAPTION
                     <br />
                     FIGHT CLUB
-                </h1>
+                </Link></h1>
 
                 <div className="headerRight">
                     <p>
-                        Four captions enter.
+                        Your favorite captions enter.
                         <br />
                         The internet decides who leaves funny.
                     </p>
@@ -55,17 +61,19 @@ export default async function ArenaPage() {
                             THROW A PHOTO INTO THE RING →
                         </a>
                     ) : (
-                        <a href="/" className="throwButton">
+                        <Link href="/" className="throwButton">
                             SIGN IN TO ENTER →
-                        </a>
+                        </Link>
                     )}
                 </div>
             </header>
 
-            {!images || images.length === 0 ? (
+            {imagesError || captionsError || votesError ? (
+                <p className="emptyArena" role="alert">COULD NOT LOAD THE FIGHTS. <a href={`/arena?page=${page}`}>TRY AGAIN</a></p>
+            ) : visibleImages.length === 0 ? (
                 <p className="emptyArena">NO FIGHTS YET.</p>
             ) : (
-                images.map((image, fightIndex) => {
+                visibleImages.map((image, fightIndex) => {
                     const imageCaptions =
                         captions?.filter(
                             (caption) => caption.image_id === image.id
@@ -74,7 +82,7 @@ export default async function ArenaPage() {
                     return (
                         <section className="fight" key={image.id}>
                             <p className="fightNumber">
-                                FIGHT #{String(images.length - fightIndex).padStart(2, "0")}
+                                FIGHT #{String(offset + fightIndex + 1).padStart(2, "0")}
                             </p>
 
                             <div className="photoWrap">
@@ -82,6 +90,9 @@ export default async function ArenaPage() {
                                     src={image.image_url}
                                     alt="Caption fight"
                                     className="fightPhoto"
+                                    loading={fightIndex === 0 ? "eager" : "lazy"}
+                                    decoding="async"
+                                    width={640} height={480}
                                 />
                             </div>
 
@@ -122,15 +133,13 @@ export default async function ArenaPage() {
                                         </p>
 
                                         <div className="voteArea">
-                      <span className="score">
-                        {score > 0 ? "+" : ""}
-                          {score} PTS
-                      </span>
+                      
 
                                             <VoteButtons
                                                 captionId={caption.id}
                                                 userId={user?.id ?? null}
                                                 initialVote={currentUserVote}
+                                                initialScore={score}
                                             />
                                         </div>
                                     </article>
@@ -140,6 +149,10 @@ export default async function ArenaPage() {
                     );
                 })
             )}
+            <nav className="arenaPagination" aria-label="Fight pages">
+                {page > 1 && <a className="throwButton" href={`/arena?page=${page-1}`}>← NEWER FIGHTS</a>}
+                {images && images.length > PAGE_SIZE && <a className="throwButton" href={`/arena?page=${page+1}`}>OLDER FIGHTS →</a>}
+            </nav>
         </main>
     );
 }
