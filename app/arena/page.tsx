@@ -43,11 +43,11 @@ export default async function ArenaPage({searchParams}: {searchParams: Promise<{
     return (
         <main className="arena">
             <header className="arenaHeader">
-                <h1 className="logo">
+                <h1 className="logo"><Link href="/" className="arenaHomeLink" aria-label="Caption Fight Club home">
                     CAPTION
                     <br />
                     FIGHT CLUB
-                </h1>
+                </Link></h1>
 
                 <div className="headerRight">
                     <p>

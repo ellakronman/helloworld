@@ -24,8 +24,6 @@ export default async function Home() {
                     {user && <a href="/upload">ENTER A PHOTO</a>}
 
                     {user && <a href="/profile">PROFILE</a>}
-
-                    {user && <a href="/members">A3 / MOVIES</a>}
                 </nav>
 
                 <div className="navAccount">
